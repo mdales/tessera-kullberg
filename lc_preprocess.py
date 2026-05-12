@@ -1,0 +1,109 @@
+import argparse
+from pathlib import Path
+
+import numpy as np
+from pyproj import Transformer
+import yirgacheffe as yg
+
+KULLBERG_BOUNDS = [16.918, 63.725, 17.122, 63.815]
+RANDOM_SEED = 42
+WGS84 = "epsg:4326"
+
+
+def preprocess(nmd_path: Path, output_path: Path, geo_path: Path | None = None) -> None:
+    with yg.read_raster(nmd_path) as nmd:
+        unprojected_bbox = yg.Area(
+            left=KULLBERG_BOUNDS[0], bottom=KULLBERG_BOUNDS[1],
+            right=KULLBERG_BOUNDS[2], top=KULLBERG_BOUNDS[3],
+            projection=yg.MapProjection(WGS84, 0.001, -0.001))
+        projected_bbox = unprojected_bbox.reproject(nmd.projection)
+        nmd_kullberg = nmd.as_area(projected_bbox)
+        dims = nmd_kullberg.dimensions
+        lcc_kullberg = nmd_kullberg.read_array(0, 0, dims[0], dims[1])
+
+        # Extract colour table and class labels before the dataset closes
+        from osgeo import gdal
+        nmd_band = nmd._dataset.GetRasterBand(1)
+        color_table = nmd_band.GetColorTable()
+        n_colors = color_table.GetCount()
+        color_table_rgba = np.array(
+            [color_table.GetColorEntry(i) for i in range(n_colors)],
+            dtype=np.uint8,
+        )
+        rat_names = np.array([], dtype=str)
+        rat = nmd_band.GetDefaultRAT()
+        if rat is not None:
+            name_col = rat.GetColOfUsage(gdal.GFU_Name)
+            if name_col >= 0:
+                rat_names = np.array(
+                    [rat.GetValueAsString(row, name_col) for row in range(rat.GetRowCount())]
+                )
+
+    rng = np.random.default_rng(RANDOM_SEED)
+    samples = int(lcc_kullberg.size * 0.001)
+    flat_indices = rng.choice(lcc_kullberg.size, size=samples, replace=False)
+    rows, cols = np.unravel_index(flat_indices, lcc_kullberg.shape)
+    raw_lcc_samples = lcc_kullberg[rows, cols]
+    print(f"Samples: {len(raw_lcc_samples)}")
+
+    projected_cols = [projected_bbox.left + (x * projected_bbox.projection.xstep) for x in cols]
+    projected_rows = [projected_bbox.top + (y * projected_bbox.projection.ystep) for y in rows]
+
+    transformer = Transformer.from_crs("EPSG:3006", "EPSG:4326", always_xy=True)
+    lons, lats = transformer.transform(projected_cols, projected_rows)
+
+    np.savez(
+        output_path,
+        coords_lon=np.array(lons),
+        coords_lat=np.array(lats),
+        raw_lcc_samples=raw_lcc_samples,
+        color_table_rgba=color_table_rgba,
+        rat_names=rat_names,
+    )
+    print(f"Saved samples to {output_path}")
+
+    if geo_path is not None:
+        _write_samples_geo(geo_path, lons, lats, raw_lcc_samples)
+        print(f"Saved sample locations to {geo_path}")
+
+
+def _write_samples_geo(geo_path: Path, lons, lats, values) -> None:
+    from osgeo import ogr, osr
+
+    driver_name = "GPKG" if str(geo_path).endswith(".gpkg") else "GeoJSON"
+    drv = ogr.GetDriverByName(driver_name)
+    if geo_path.exists():
+        drv.DeleteDataSource(str(geo_path))
+    ds = drv.CreateDataSource(str(geo_path))
+
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(4326)
+    layer = ds.CreateLayer("samples", srs=srs, geom_type=ogr.wkbPoint)
+    layer.CreateField(ogr.FieldDefn("lcc_value", ogr.OFTInteger))
+
+    defn = layer.GetLayerDefn()
+    for lon, lat, val in zip(lons, lats, values):
+        feat = ogr.Feature(defn)
+        pt = ogr.Geometry(ogr.wkbPoint)
+        pt.AddPoint(float(lon), float(lat))
+        feat.SetGeometry(pt)
+        feat.SetField("lcc_value", int(val))
+        layer.CreateFeature(feat)
+
+    ds = None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--nmd", type=Path, required=True, dest="nmd_path",
+                        help="Path to NMD raster")
+    parser.add_argument("--output", type=Path, required=True, dest="output_path",
+                        help="Path for output .npz file")
+    parser.add_argument("--samples-geo", type=Path, default=None, dest="geo_path",
+                        help="Optional path to write sample points (.geojson or .gpkg)")
+    args = parser.parse_args()
+    preprocess(args.nmd_path, args.output_path, args.geo_path)
+
+
+if __name__ == "__main__":
+    main()
