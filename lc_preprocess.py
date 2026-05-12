@@ -9,6 +9,8 @@ KULLBERG_BOUNDS = [16.918, 63.725, 17.122, 63.815]
 RANDOM_SEED = 42
 WGS84 = "epsg:4326"
 
+SAMPLE_FRACTION = 0.001
+MIN_SAMPLES = 5
 
 def preprocess(nmd_path: Path, output_path: Path, geo_path: Path | None = None) -> None:
     with yg.read_raster(nmd_path) as nmd:
@@ -40,9 +42,31 @@ def preprocess(nmd_path: Path, output_path: Path, geo_path: Path | None = None) 
                 )
 
     rng = np.random.default_rng(RANDOM_SEED)
-    samples = int(lcc_kullberg.size * 0.001)
-    flat_indices = rng.choice(lcc_kullberg.size, size=samples, replace=False)
-    rows, cols = np.unravel_index(flat_indices, lcc_kullberg.shape)
+
+    all_rows, all_cols = [], []
+
+    for class_id in np.unique(lcc_kullberg):
+        if class_id == 0:  # skip nodata
+            continue
+
+        # find all pixel locations for this class
+        class_rows, class_cols = np.where(lcc_kullberg == class_id)
+        class_count = len(class_rows)
+
+        n_samples = max(MIN_SAMPLES, int(class_count * SAMPLE_FRACTION))
+
+        if n_samples >= class_count:
+            # rare class — take everything
+            all_rows.append(class_rows)
+            all_cols.append(class_cols)
+        else:
+            # common class — random sample without replacement
+            chosen = rng.choice(class_count, size=n_samples, replace=False)
+            all_rows.append(class_rows[chosen])
+            all_cols.append(class_cols[chosen])
+
+    rows = np.concatenate(all_rows)
+    cols = np.concatenate(all_cols)
     raw_lcc_samples = lcc_kullberg[rows, cols]
     print(f"Samples: {len(raw_lcc_samples)}")
 
