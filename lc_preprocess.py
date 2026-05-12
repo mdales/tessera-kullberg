@@ -11,6 +11,7 @@ WGS84 = "epsg:4326"
 
 SAMPLE_FRACTION = 0.001
 MIN_SAMPLES = 5
+MAX_SAMPLES = 50
 
 def preprocess(nmd_path: Path, output_path: Path, geo_path: Path | None = None) -> None:
     with yg.read_raster(nmd_path) as nmd:
@@ -32,43 +33,49 @@ def preprocess(nmd_path: Path, output_path: Path, geo_path: Path | None = None) 
             [color_table.GetColorEntry(i) for i in range(n_colors)],
             dtype=np.uint8,
         )
+        # GetCategoryNames() is what QGIS reads for paletted raster labels;
+        # fall back to RAT GFU_Name if absent.
         rat_names = np.array([], dtype=str)
-        rat = nmd_band.GetDefaultRAT()
-        if rat is not None:
-            name_col = rat.GetColOfUsage(gdal.GFU_Name)
-            if name_col >= 0:
-                rat_names = np.array(
-                    [rat.GetValueAsString(row, name_col) for row in range(rat.GetRowCount())]
-                )
+        cat_names = nmd_band.GetCategoryNames()
+        if cat_names:
+            rat_names = np.array(cat_names)
+        else:
+            rat = nmd_band.GetDefaultRAT()
+            if rat is not None:
+                name_col = rat.GetColOfUsage(gdal.GFU_Name)
+                if name_col >= 0:
+                    rat_names = np.array(
+                        [rat.GetValueAsString(row, name_col) for row in range(rat.GetRowCount())]
+                    )
 
     rng = np.random.default_rng(RANDOM_SEED)
 
     all_rows, all_cols = [], []
+    unique, counts = np.unique(lcc_kullberg, return_counts=True)
+    total_pixels = lcc_kullberg.size
 
-    for class_id in np.unique(lcc_kullberg):
-        if class_id == 0:  # skip nodata
+    for class_id, class_count in zip(unique, counts):
+        if class_id == 0:
             continue
 
-        # find all pixel locations for this class
-        class_rows, class_cols = np.where(lcc_kullberg == class_id)
-        class_count = len(class_rows)
+        # inverse frequency: rare classes get a higher fraction
+        fraction = total_pixels / (class_count * len(unique))
+        n_samples = int(np.clip(class_count * fraction, MIN_SAMPLES, MAX_SAMPLES))
 
-        n_samples = max(MIN_SAMPLES, int(class_count * SAMPLE_FRACTION))
+        class_rows, class_cols = np.where(lcc_kullberg == class_id)
 
         if n_samples >= class_count:
-            # rare class — take everything
             all_rows.append(class_rows)
             all_cols.append(class_cols)
         else:
-            # common class — random sample without replacement
             chosen = rng.choice(class_count, size=n_samples, replace=False)
             all_rows.append(class_rows[chosen])
             all_cols.append(class_cols[chosen])
 
-    rows = np.concatenate(all_rows)
-    cols = np.concatenate(all_cols)
-    raw_lcc_samples = lcc_kullberg[rows, cols]
-    print(f"Samples: {len(raw_lcc_samples)}")
+        rows = np.concatenate(all_rows)
+        cols = np.concatenate(all_cols)
+        raw_lcc_samples = lcc_kullberg[rows, cols]
+        print(f"Samples: {len(raw_lcc_samples)}")
 
     projected_cols = [projected_bbox.left + (x * projected_bbox.projection.xstep) for x in cols]
     projected_rows = [projected_bbox.top + (y * projected_bbox.projection.ystep) for y in rows]

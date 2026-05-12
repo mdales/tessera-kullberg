@@ -38,6 +38,9 @@ def export_geotiff(samples_path: Path, predictions_path: Path, output_path: Path
     band.SetColorInterpretation(gdal.GCI_PaletteIndex)
 
     if len(rat_names) > 0:
+        # SetCategoryNames is what QGIS reads for paletted raster labels
+        band.SetCategoryNames([str(n) for n in rat_names])
+        # also write a RAT for other consumers
         rat = gdal.RasterAttributeTable()
         rat.CreateColumn("Value", gdal.GFT_Integer, gdal.GFU_MinMax)
         rat.CreateColumn("Class_Name", gdal.GFT_String, gdal.GFU_Name)
