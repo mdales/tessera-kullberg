@@ -11,7 +11,7 @@ YEAR = 2025
 gt = GeoTessera()
 
 
-def run_inference(samples_path: Path, output_path: Path) -> None:
+def run_inference(samples_path: Path, output_path: Path, k: int) -> None:
     data = np.load(samples_path)
     coords_lon = data["coords_lon"]
     coords_lat = data["coords_lat"]
@@ -20,7 +20,6 @@ def run_inference(samples_path: Path, output_path: Path) -> None:
     coords = list(zip(coords_lon.tolist(), coords_lat.tolist()))
     embeddings = gt.sample_embeddings_at_points(coords, year=YEAR)
 
-    k = 5
     effective_k = min(k, len(embeddings))
     clf = KNeighborsClassifier(n_neighbors=effective_k, weights="distance")
     clf.fit(embeddings, raw_lcc_samples)
@@ -61,8 +60,10 @@ def main() -> None:
                         help="Path to .npz from lc_preprocess.py")
     parser.add_argument("--output", type=Path, required=True, dest="output_path",
                         help="Path for output .npz file")
+    parser.add_argument("--k", type=int, required=True, dest="k",
+                        help="kNN value")
     args = parser.parse_args()
-    run_inference(args.samples_path, args.output_path)
+    run_inference(args.samples_path, args.output_path, args.k)
 
 
 if __name__ == "__main__":
