@@ -11,7 +11,6 @@ WGS84 = "epsg:4326"
 
 SAMPLE_FRACTION = 0.001
 MIN_SAMPLES = 5
-MAX_SAMPLES = 50
 
 def preprocess(nmd_path: Path, output_path: Path, geo_path: Path | None = None) -> None:
     with yg.read_raster(nmd_path) as nmd:
@@ -50,17 +49,24 @@ def preprocess(nmd_path: Path, output_path: Path, geo_path: Path | None = None) 
 
     rng = np.random.default_rng(RANDOM_SEED)
 
-    all_rows, all_cols = [], []
     unique, counts = np.unique(lcc_kullberg, return_counts=True)
-    total_pixels = lcc_kullberg.size
+
+    # remove nodata
+    valid = unique != 0
+    unique, counts = unique[valid], counts[valid]
+
+    # rarest class sets the fraction
+    rarest_count = counts.min()
+    fraction = max(MIN_SAMPLES, rarest_count) / rarest_count  # =1.0 if rarest >= MIN_SAMPLES
+    # restate as: what fraction of rarest do we want?
+    sample_fraction = MIN_SAMPLES / rarest_count  # fraction to apply to all classes
+
+    all_rows, all_cols = [], []
 
     for class_id, class_count in zip(unique, counts):
-        if class_id == 0:
-            continue
-
-        # inverse frequency: rare classes get a higher fraction
-        fraction = total_pixels / (class_count * len(unique))
-        n_samples = int(np.clip(class_count * fraction, MIN_SAMPLES, MAX_SAMPLES))
+        n_samples = max(MIN_SAMPLES, int(class_count * sample_fraction))
+        # n_samples is now capped naturally since rarest class gives exactly MIN_SAMPLES
+        # and all others scale up proportionally
 
         class_rows, class_cols = np.where(lcc_kullberg == class_id)
 
