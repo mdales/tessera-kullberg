@@ -9,7 +9,7 @@ from sklearn.metrics import confusion_matrix
 
 def plot_confusion_heatmap(reference, predicted, class_labels, title=""):
     # flatten spatial arrays to 1D, masking nodata
-    mask = reference != 0
+    mask = (reference != 0) & ~np.isnan(predicted)
     ref_flat = reference[mask]
     pred_flat = predicted[mask]
 
@@ -47,9 +47,10 @@ def wrapper(
         yg.read_raster(reference_path) as reference,
         yg.read_raster(experiment_path) as experiment,
     ):
-        assert reference.dimensions == experiment.dimensions
+        assert reference.projection == experiment.projection
+        clipped_reference = reference.as_area(experiment.area)
 
-        raw_ref = reference.read_array(0, 0, reference.dimensions[0], reference.dimensions[1])
+        raw_ref = clipped_reference.read_array(0, 0, reference.dimensions[0], reference.dimensions[1])
         raw_exp = experiment.read_array(0, 0, reference.dimensions[0], reference.dimensions[1])
 
         unique_ids = reference.unique()
