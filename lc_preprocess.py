@@ -5,7 +5,7 @@ import numpy as np
 from pyproj import Transformer
 import yirgacheffe as yg
 
-KULLBERG_BOUNDS = [16.918, 63.725, 17.122, 63.815]
+from config import KULLBERG_BOUNDS
 RANDOM_SEED = 42
 WGS84 = "epsg:4326"
 

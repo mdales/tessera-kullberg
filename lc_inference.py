@@ -5,7 +5,7 @@ import numpy as np
 from geotessera import GeoTessera
 from sklearn.neighbors import KNeighborsClassifier
 
-KULLBERG_BOUNDS = [16.918, 63.725, 17.122, 63.815]
+from config import KULLBERG_BOUNDS
 YEAR = 2025
 
 gt = GeoTessera()
