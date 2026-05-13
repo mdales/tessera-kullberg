@@ -40,16 +40,8 @@ def export_geotiff(samples_path: Path, predictions_path: Path, output_path: Path
     if len(rat_names) > 0:
         # SetCategoryNames is what QGIS reads for paletted raster labels
         band.SetCategoryNames([str(n) for n in rat_names])
-        # also write a RAT for other consumers
-        rat = gdal.RasterAttributeTable()
-        rat.CreateColumn("Value", gdal.GFT_Integer, gdal.GFU_MinMax)
-        rat.CreateColumn("Class_Name", gdal.GFT_String, gdal.GFU_Name)
-        rat.SetRowCount(len(rat_names))
-        for i, name in enumerate(rat_names):
-            rat.SetValueAsInt(i, 0, i)
-            rat.SetValueAsString(i, 1, str(name))
-        band.SetDefaultRAT(rat)
 
+    band.SetNoDataValue(0)
     band.WriteArray(np.where(predictions >= 0, predictions, 0).astype(np.uint8), 0, 0)
     band.FlushCache()
     dst_ds = None

@@ -10,7 +10,7 @@ RANDOM_SEED = 42
 WGS84 = "epsg:4326"
 
 SAMPLE_FRACTION = 0.001
-MIN_SAMPLES = 5
+MIN_SAMPLES = 3
 
 def preprocess(nmd_path: Path, output_path: Path, geo_path: Path | None = None) -> None:
     with yg.read_raster(nmd_path) as nmd:
@@ -33,7 +33,7 @@ def preprocess(nmd_path: Path, output_path: Path, geo_path: Path | None = None) 
             dtype=np.uint8,
         )
         # GetCategoryNames() is what QGIS reads for paletted raster labels;
-        # fall back to RAT GFU_Name if absent.
+        # fall back to the NMD RAT "Klass" column if absent.
         rat_names = np.array([], dtype=str)
         cat_names = nmd_band.GetCategoryNames()
         if cat_names:
@@ -41,10 +41,21 @@ def preprocess(nmd_path: Path, output_path: Path, geo_path: Path | None = None) 
         else:
             rat = nmd_band.GetDefaultRAT()
             if rat is not None:
-                name_col = rat.GetColOfUsage(gdal.GFU_Name)
+                name_col = next(
+                    (i for i in range(rat.GetColumnCount()) if rat.GetNameOfCol(i) == "Klass"),
+                    -1,
+                )
                 if name_col >= 0:
+                    def _decode_rat_string(s):
+                        # GDAL may return non-UTF-8 bytes via surrogateescape; round-trip
+                        # back through latin-1 to get proper Unicode codepoints.
+                        try:
+                            return s.encode("utf-8", errors="surrogateescape").decode("latin-1")
+                        except (UnicodeEncodeError, UnicodeDecodeError):
+                            return s
                     rat_names = np.array(
-                        [rat.GetValueAsString(row, name_col) for row in range(rat.GetRowCount())]
+                        [_decode_rat_string(rat.GetValueAsString(row, name_col))
+                         for row in range(rat.GetRowCount())]
                     )
 
     rng = np.random.default_rng(RANDOM_SEED)

@@ -27,12 +27,13 @@ def run_inference(samples_path: Path, output_path: Path) -> None:
     train_acc = clf.score(embeddings, raw_lcc_samples)
     print(f"Training accuracy: {train_acc:.1%}")
 
-    mosaic, transform, crs = gt.fetch_mosaic_for_region(KULLBERG_BOUNDS, year=YEAR)
+    mosaic, transform, crs = gt.fetch_mosaic_for_region(KULLBERG_BOUNDS, year=YEAR, target_crs="epsg:3006")
     height, width, n_bands = mosaic.shape
     print(f"Mosaic: {height} x {width} pixels, {n_bands} bands")
 
     pixels = mosaic.reshape(-1, n_bands)
-    valid_mask = ~np.isnan(pixels).any(axis=1)
+    # rasterio.merge fills uncovered edge areas with 0.0 (not NaN), so exclude both
+    valid_mask = ~np.isnan(pixels).any(axis=1) & ~np.all(pixels == 0.0, axis=1)
     predictions = np.full(len(pixels), -1, dtype=np.int8)
     valid_indices = np.where(valid_mask)[0]
 
